@@ -1047,3 +1047,53 @@ RESULT defaults to `*last-test-result*' and STREAM defaults to t"
         (let ((oct2 (string-to-octets filtered-str :encoding :iso-2022-jp)))
           (is (eql (length filtered-octets) (length oct2)))
           (is (every #'eql filtered-octets oct2)))))))
+
+;;;; -------------------------------------------------------------------------
+;;;; Astral characters (code points > #xFFFF) on UTF-16 hosts
+;;;;
+;;;; On lisps whose CHAR-CODE-LIMIT is #x10000 (ABCL and others) a string holds
+;;;; UTF-16 code units, so an astral character is a surrogate pair.  Encoding
+;;;; and decoding must combine/split surrogate pairs so that astral text
+;;;; round-trips, exactly as it does on UTF-32 hosts.  The octets are the source
+;;;; of truth here, which keeps these tests host-independent.
+
+(deftest astral.utf-8.roundtrip ()
+  (let ((emoji (ub8v #xf0 #x9f #x98 #x80)))            ; U+1F600 GRINNING FACE
+    (is (equalp (string-to-octets (octets-to-string emoji :encoding :utf-8)
+                                  :encoding :utf-8)
+                emoji))))
+
+(deftest astral.utf-8.mixed ()
+  (let ((bytes (ub8v 97 #xf0 #x9f #x98 #x80 98)))      ; "a" U+1F600 "b"
+    (is (equalp (string-to-octets (octets-to-string bytes :encoding :utf-8)
+                                  :encoding :utf-8)
+                bytes))))
+
+(deftest astral.utf-8.consecutive ()
+  (let ((bytes (ub8v #xf0 #x9f #x98 #x80 #xf0 #x9f #x9a #x80))) ; U+1F600 U+1F680
+    (is (equalp (string-to-octets (octets-to-string bytes :encoding :utf-8)
+                                  :encoding :utf-8)
+                bytes))))
+
+(deftest astral.utf-8.boundary ()
+  ;; U+FFFF is the last BMP code point (3 octets); U+10000 the first astral (4).
+  (is (equalp (string-to-octets (octets-to-string (ub8v #xef #xbf #xbf)
+                                                   :encoding :utf-8)
+                                :encoding :utf-8)
+              (ub8v #xef #xbf #xbf)))
+  (is (equalp (string-to-octets (octets-to-string (ub8v #xf0 #x90 #x80 #x80)
+                                                   :encoding :utf-8)
+                                :encoding :utf-8)
+              (ub8v #xf0 #x90 #x80 #x80))))
+
+(deftest astral.utf-16le.roundtrip ()
+  (let ((bytes (ub8v #x3d #xd8 #x00 #xde)))            ; U+1F600 (D83D DE00) LE
+    (is (equalp (string-to-octets (octets-to-string bytes :encoding :utf-16le)
+                                  :encoding :utf-16le)
+                bytes))))
+
+(deftest astral.utf-32le.roundtrip ()
+  (let ((bytes (ub8v #x00 #xf6 #x01 #x00)))            ; U+1F600 LE
+    (is (equalp (string-to-octets (octets-to-string bytes :encoding :utf-32le)
+                                  :encoding :utf-32le)
+                bytes))))
