@@ -124,7 +124,10 @@
 
 (defclass in-memory-output-stream (in-memory-stream
                                    fundamental-binary-output-stream)
-  ()
+  ((pending-high
+    ;; UTF-16 host only: a high surrogate written via STREAM-WRITE-CHAR that is
+    ;; waiting for its low-surrogate half before being encoded.  NIL otherwise.
+    :initform nil :accessor in-memory-stream-pending-high))
   (:documentation "An IN-MEMORY-OUTPUT-STREAM is a binary stream that
                    writes octets to a sequence in RAM."))
 
@@ -312,14 +315,46 @@ contains the octes that were actually output."
   (incf (vector-stream-index stream) (- end start))
   (values))
 
+(defun %stream-encode-and-extend (stream string)
+  "Encode STRING with STREAM's external-format and append the octets."
+  (extend-vector-output-stream-buffer
+   (string-to-octets string :encoding (external-format-of stream)) stream))
+
+;;; UTF-16 host: an astral character reaches STREAM-WRITE-CHAR as two calls (a
+;;; high then a low surrogate).  Buffer the high surrogate until its low half
+;;; arrives, then encode the combined code point as one (the patched
+;;; STRING-TO-OCTETS recombines the pair).  A high surrogate not followed by a
+;;; low one (or a stray low surrogate) is flushed as a lone surrogate, taking
+;;; babel's normal encoding-error / substitution policy.
+(defun %utf16-stream-write-char (stream char)
+  (let ((code (char-code char))
+        (pending (in-memory-stream-pending-high stream)))
+    (cond
+      ((and pending (babel::lo-surrogate-p code))
+       (setf (in-memory-stream-pending-high stream) nil)
+       (%stream-encode-and-extend stream (coerce (list pending char) 'string)))
+      ((babel::hi-surrogate-p code)
+       (when pending
+         (%stream-encode-and-extend stream (string pending)))
+       (setf (in-memory-stream-pending-high stream) char))
+      (t
+       (when pending
+         (setf (in-memory-stream-pending-high stream) nil)
+         (%stream-encode-and-extend stream (string pending)))
+       (%stream-encode-and-extend stream (string char))))))
+
 (defmethod stream-write-char ((stream vector-output-stream) char)
   (declare (optimize speed))
   (check-if-open stream)
-  (if (eq (element-type-of stream) 'character)
-      (vector-push-extend char (vector-stream-vector stream))
-      (let ((octets (string-to-octets (string char)
-                                      :encoding (external-format-of stream))))
-	(extend-vector-output-stream-buffer octets stream)))
+  (cond
+    ((eq (element-type-of stream) 'character)
+     (vector-push-extend char (vector-stream-vector stream)))
+    (babel::+utf16-host-p+
+     (%utf16-stream-write-char stream char))
+    (t
+     (let ((octets (string-to-octets (string char)
+                                     :encoding (external-format-of stream))))
+       (extend-vector-output-stream-buffer octets stream))))
   char)
 
 (defmethod stream-write-sequence ((stream vector-output-stream)
@@ -382,6 +417,11 @@ been output since the last call to GET-OUTPUT-STREAM-SEQUENCE or since
 the creation of the stream, whichever occurred most recently. If
 AS-LIST is true the return value is coerced to a list."
   (declare (optimize speed))
+  ;; UTF-16 host: flush a dangling high surrogate (never paired) before reading.
+  (when (and babel::+utf16-host-p+ (in-memory-stream-pending-high stream))
+    (let ((c (in-memory-stream-pending-high stream)))
+      (setf (in-memory-stream-pending-high stream) nil)
+      (%stream-encode-and-extend stream (string c))))
   (let ((vector (vector-stream-vector stream)))
     (prog1
 	(ecase return-as
