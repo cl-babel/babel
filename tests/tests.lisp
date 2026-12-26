@@ -895,6 +895,28 @@ RESULT defaults to `*last-test-result*' and STREAM defaults to t"
     (octets-to-string (ub8v 0 0 #xfe #xff 0 #x11 0 0)
                       :encoding :utf-32 :errorp t)))
 
+;;; The decoder used to read past END after a trailing lead byte.
+(deftest gbk-truncated-character ()
+  (let ((octets (ub8v 65 #x81 #x40)))
+    (signals end-of-input-in-character
+      (octets-to-string octets :end 2 :encoding :gbk :errorp t))
+    (is (equalp (map 'list #'char-code
+                     (octets-to-string octets :end 2 :encoding :gbk
+                                              :errorp nil))
+                '(65 #xfffd)))))
+
+(deftest gbk-invalid-octets ()
+  (let ((octets (ub8v 65 #x81 #xff)))
+    (handler-case (octets-to-string octets :encoding :gbk :errorp t)
+      (character-decoding-error (c)
+        (is (equalp (character-decoding-error-octets c) #(#x81 #xff)))
+        (is (= (character-coding-error-position c) 1)))
+      (:no-error (string)
+        (fail "decoded to ~S" string)))
+    (is (equalp (map 'list #'char-code
+                     (octets-to-string octets :encoding :gbk :errorp nil))
+                '(65 #xfffd)))))
+
 ;;; RT: encoders and decoders were returning bogus values.
 (deftest encoder/decoder-retvals (encoding &optional (test-string (coerce "abc" '(simple-array character (*)))))
   (let* ((mapping (lookup-mapping babel::*string-vector-mappings* encoding))

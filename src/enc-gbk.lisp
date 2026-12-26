@@ -70,7 +70,11 @@ Chinese characters, used in the People's Republic of China."
              do (setf u1 (,getter seq i))
                 (cond
                   ((eq 0 (logand u1 #x80)) (incf i))
-                  (t (incf i 2)))
+                  (t (incf i 2)
+                     (when (> i end)
+                       (decoding-error (vector u1) :gbk seq (1- end)
+                                       nil 'end-of-input-in-character)
+                       (setf i end))))
                 (incf noctets)
                 (when (and (plusp max) (= noctets max))
                   (return (values noctets i)))
@@ -140,12 +144,16 @@ Chinese characters, used in the People's Republic of China."
              while (< i end)
              do (macrolet
                     ((handle-error (&optional (c 'character-decoding-error))
-                       `(decoding-error #(u1 u2) :gbk src i +repl+ ',c)))
+                       `(decoding-error (vector u1 u2) :gbk src (- i 2) +repl+ ',c)))
                   (setf u1 (,getter src i))
                   (incf i)
                   (cond
                     ((eq 0 (logand u1 #x80))
                      (,setter u1 dest noctets))
+                    ((= i end)
+                     (,setter (decoding-error (vector u1) :gbk src (1- i) +repl+
+                                              'end-of-input-in-character)
+                              dest noctets))
                     (t
                      (setf u2 (,getter src i))
                      (incf i)
@@ -171,14 +179,12 @@ Chinese characters, used in the People's Republic of China."
                                ((and (<= #xA8 u1 #xA9) (<= #x40 #xA0))
                                 (cond ((> u2 #x7F) (setf tmp 1))
                                       (t (setf tmp 0)))
-                                (+ +gbk5-offset+ (* 96 (- u1 #xA8)) (- u2 #x40 tmp)))
-                               (t
-                                (handle-error invalid-gbk-byte)))))
+                                (+ +gbk5-offset+ (* 96 (- u1 #xA8)) (- u2 #x40 tmp))))))
 
-                     (when (>= index (length *gbk-unicode-mapping*))
-                       (handle-error invalid-gbk-byte))
-                     (,setter (char-code
-                               (elt *gbk-unicode-mapping* index))
+                     (,setter (if (and index
+                                       (< index (length *gbk-unicode-mapping*)))
+                                  (char-code (elt *gbk-unicode-mapping* index))
+                                  (handle-error invalid-gbk-byte))
                               dest noctets)))
                   (incf noctets))
              finally (return (the fixnum (- noctets d-start)))))))
