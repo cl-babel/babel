@@ -920,6 +920,13 @@ RESULT defaults to `*last-test-result*' and STREAM defaults to t"
           (remove-if 'ambiguous-encoding-p
                      (list-character-encodings))))
 
+(deftest gbk-unmapped-character ()
+  (let ((string (coerce (list #\a (code-char #x0e01) #\b) 'string)))
+    (signals character-encoding-error
+      (string-to-octets string :encoding :gbk :errorp t))
+    (is (equalp (string-to-octets string :encoding :gbk :errorp nil)
+                (ub8v 97 #x1a 98)))))
+
 (deftest code-point-sweep (encoding)
   (finishes
     (dotimes (i char-code-limit)

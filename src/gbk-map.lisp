@@ -2224,3 +2224,13 @@
          #xE7EB #xE7EC #xE7ED #xE7EE #xE7EF #xE7F0 #xE7F1 #xE7F2 #xE7F3 #x3007
          #xE7F4 #xE7F5 #xE7F6 #xE7F7 #xE7F8 #xE7F9 #xE7FA #xE7FB #xE7FC #xE7FD
          #x0020)))
+
+;;; Code point -> index of its first occurrence in *GBK-UNICODE-MAPPING*.
+(setf *unicode-gbk-mapping*
+      (let ((table (make-hash-table)))
+        (loop for char across *gbk-unicode-mapping*
+              for index from 0
+              for code = (char-code char)
+              unless (gethash code table)
+                do (setf (gethash code table) index))
+        table))
