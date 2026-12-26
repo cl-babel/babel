@@ -548,7 +548,7 @@ in 2 to 3 bytes."
      (loop with di fixnum = d-start
            for i fixnum from start below end
            for code of-type code-point = (,getter src i)
-           for eucjp of-type code-point
+           for eucjp of-type (unsigned-byte 24)
              = (ucs-to-eucjp code) do
                (macrolet ((set-octet (offset value)
                             `(,',setter ,value dest (the fixnum (+ di ,offset)))))
