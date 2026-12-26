@@ -29,6 +29,8 @@
 ;; populated in gbk-map.lisp
 (defvar *gbk-unicode-mapping*)
 
+(defvar *unicode-gbk-mapping*)
+
 (defconstant +gbk2-offset+ 0)
 (defconstant +gbk3-offset+ 6763)
 (defconstant +gbk4-offset+ (+ 6763 6080))
@@ -55,7 +57,10 @@ Chinese characters, used in the People's Republic of China."
      (let ((noctets 0))
        (loop for i from start below end
              for u1 of-type code-point = (,getter seq i)
-             do (cond ((< u1 #x80) (incf noctets))
+             do (cond ((or (< u1 #x80)
+                           ;; replaced with a single octet
+                           (not (gethash u1 *unicode-gbk-mapping*)))
+                       (incf noctets))
                       (t (incf noctets 2)))
                 (when (and (plusp max) (= noctets max))
                   (return (values noctets i)))
@@ -108,27 +113,31 @@ Chinese characters, used in the People's Republic of China."
                   (setf u2 (+ #x40 (mod ,index 96)))
                   (if (>= u2 #x7F) (incf u2))))
                (values u1 u2))))
-       (let ((c 0) index (noctets 0))
+       (let (index (noctets 0))
          (loop for i from start below end
                for code of-type code-point = (,getter src i)
                do (macrolet
                       ((handle-error (&optional (c 'character-encoding-error))
-                         `(encoding-error code :gbk src i +repl+ ',c)))
-                    (setf c (code-char code))
+                         `(encoding-error code :gbk src i
+                                          +default-substitution-code-point+ ',c)))
                     (cond
                       ((< code #x80)    ; ascii
                        (,setter code dest noctets)
                        (incf noctets))
                       (t                ; gbk
                        (setf index
-                             (position c *gbk-unicode-mapping*))
+                             (gethash code *unicode-gbk-mapping*))
 
-                       (if (not index)
-                           (handle-error invalid-gbk-character))
-                       (multiple-value-bind (uh ul) (do-encoding index)
-                         (,setter uh dest noctets)
-                         (,setter ul dest (+ 1 noctets))
-                         (incf noctets 2)))))
+                       (cond
+                         (index
+                          (multiple-value-bind (uh ul) (do-encoding index)
+                            (,setter uh dest noctets)
+                            (,setter ul dest (+ 1 noctets))
+                            (incf noctets 2)))
+                         (t
+                          (,setter (handle-error invalid-gbk-character)
+                                   dest noctets)
+                          (incf noctets))))))
                finally (return (the fixnum (- noctets d-start))))))))
 
 (define-decoder :gbk (getter src-type setter dest-type)
