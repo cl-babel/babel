@@ -1047,3 +1047,10 @@ RESULT defaults to `*last-test-result*' and STREAM defaults to t"
         (let ((oct2 (string-to-octets filtered-str :encoding :iso-2022-jp)))
           (is (eql (length filtered-octets) (length oct2)))
           (is (every #'eql filtered-octets oct2)))))))
+
+;;; Three-octet EUC-JP values are larger than any code point.
+(deftest eucjp-three-octets ()
+  (let ((string (string (code-char #xe9)))
+        (octets (ub8v #x8f #xab #xb1)))
+    (is (equalp (string-to-octets string :encoding :eucjp) octets))
+    (is (string= (octets-to-string octets :encoding :eucjp) string))))
